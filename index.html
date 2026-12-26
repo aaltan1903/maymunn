@@ -1,50 +1,15 @@
-<!DOCTYPE html>
+    <!DOCTYPE html>
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Senin için meymunum</title>
   <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      -webkit-tap-highlight-color: transparent;
-    }
-    html, body {
-      width: 100%;
-      height: 100%;
-      background: #000;
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-family: "Segoe Script", "Brush Script MT", "Comic Sans MS", cursive, sans-serif;
-    }
-    #sahne {
-      width: 100vw;
-      height: 100vh;
-      display: block;
-      touch-action: manipulation;
-    }
-    #tekrar-btn {
-      position: fixed;
-      right: 14px;
-      bottom: 14px;
-      z-index: 10;
-      background: rgba(255, 196, 216, 0.16);
-      color: #ffc4d8;
-      border: 1px solid rgba(255, 196, 216, 0.45);
-      border-radius: 999px;
-      padding: 8px 14px;
-      font-size: 13px;
-      font-family: system-ui, -apple-system, sans-serif;
-      backdrop-filter: blur(6px);
-      cursor: pointer;
-    }
-    #tekrar-btn:active {
-      transform: scale(0.96);
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body { width: 100%; height: 100%; background: #000; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+    #sahne { width: 100vw; height: 100vh; display: block; touch-action: manipulation; }
+    #tekrar-btn { position: fixed; right: 14px; bottom: 14px; z-index: 10; background: rgba(255,196,216,0.16); color: #ffc4d8; border: 1px solid rgba(255,196,216,0.45); border-radius: 999px; padding: 8px 14px; font-size: 13px; font-family: system-ui, sans-serif; cursor: pointer; }
+    #tekrar-btn:active { transform: scale(0.96); }
   </style>
 </head>
 <body>
@@ -54,6 +19,7 @@
   <script>
     const MESAJ = "Senin için meymunum";
     const YOGUNLUK = 0.22;
+    const HIZ_CARPANI = 2.6; // Daha yavaş ve akıcı (daha da yavaşlatmak için artır: 3.0, 3.5...)
     const HIZ = 45;
     const SIRA = 7;
     const HARFLER = "MELİS";
@@ -66,14 +32,13 @@
     const canvas = document.getElementById("sahne");
     const ctx = canvas.getContext("2d");
 
-    // Sanal koordinat sistemi (orijinal 950x820 oranı korunur, telefona sığdırılır)
     const VW = 950, VH = 820;
     let dpr = 1, scale = 1, offsetX = 0, offsetY = 0;
+    let sahneVerisi = null, animId = null;
 
     function boyutlandir() {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const cw = window.innerWidth;
-      const ch = window.innerHeight;
+      const cw = window.innerWidth, ch = window.innerHeight;
       canvas.width = Math.floor(cw * dpr);
       canvas.height = Math.floor(ch * dpr);
       scale = Math.min(cw / VW, ch / VH);
@@ -83,70 +48,40 @@
     window.addEventListener("resize", boyutlandir);
     boyutlandir();
 
-    // Turtle ekran koordinatı (0,0 merkez, +y yukarı) -> canvas koordinatı
-    function toCanvas(x, y) {
-      return [VW / 2 + x, VH / 2 + y];
-    }
-    function ekranYeri(p) {
-      return [p[0], -(p[1] - 20)];
-    }
+    const toCanvas = (x, y) => [VW / 2 + x, VH / 2 + y];
+    const ekranYeri = (p) => [p[0], -(p[1] - 20)];
+    const birim = (a) => {
+      const n = Math.hypot(a[0], a[1], a[2]) || 1;
+      return [a[0] / n, a[1] / n, a[2] / n];
+    };
+    const capraz = (a, b) => [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0]
+    ];
+    const yer = (m, X, Y, Z, o, r, a, h) => [0, 1, 2].map(
+      i => m[i] + (X[i] * r * Math.cos(a) + Z[i] * r * Math.sin(a) + Y[i] * h) * o
+    );
 
     function hlsToHex(h, s, l) {
-      h = ((h % 360) + 360) % 360 / 360;
+      h = (((h % 360) + 360) % 360) / 360;
       l = Math.min(l, 100) / 100;
       s = Math.min(Math.max(s, 0), 100) / 100;
       let r, g, b;
-      if (s === 0) {
-        r = g = b = l;
-      } else {
+      if (!s) r = g = b = l;
+      else {
         const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
         const p = 2 * l - q;
-        const hue2rgb = (t) => {
-          if (t < 0) t += 1;
-          if (t > 1) t -= 1;
-          if (t < 1 / 6) return p + (q - p) * 6 * t;
-          if (t < 1 / 2) return q;
-          if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
-          return p;
-        };
-        r = hue2rgb(h + 1 / 3);
-        g = hue2rgb(h);
-        b = hue2rgb(h - 1 / 3);
+        const f = t => (t < 0 && (t += 1), t > 1 && (t -= 1), t < 1/6 ? p+(q-p)*6*t : t < 1/2 ? q : t < 2/3 ? p+(q-p)*(2/3-t)*6 : p);
+        r = f(h + 1/3); g = f(h); b = f(h - 1/3);
       }
-      const hex = (v) => Math.max(0, Math.min(255, Math.floor(v * 255))).toString(16).padStart(2, "0");
-      return `#${hex(r)}${hex(g)}${hex(b)}`;
+      return "#" + [r, g, b].map(v => Math.max(0, Math.min(255, Math.floor(v * 255))).toString(16).padStart(2, "0")).join("");
     }
-
-    function birim(a) {
-      const n = Math.hypot(a[0], a[1], a[2]) || 1;
-      return [a[0] / n, a[1] / n, a[2] / n];
-    }
-
-    function capraz(a, b) {
-      return [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0]
-      ];
-    }
-
-    function yer(merkez, X, Y, Z, olcek, r, a, h) {
-      return [
-        merkez[0] + (X[0] * r * Math.cos(a) + Z[0] * r * Math.sin(a) + Y[0] * h) * olcek,
-        merkez[1] + (X[1] * r * Math.cos(a) + Z[1] * r * Math.sin(a) + Y[1] * h) * olcek,
-        merkez[2] + (X[2] * r * Math.cos(a) + Z[2] * r * Math.sin(a) + Y[2] * h) * olcek
-      ];
-    }
-
-    let sahneVerisi = null;
-    let animId = null;
 
     function sahneOlustur() {
-      const R = Math.random;
-      const noktalar = [];
-      const ekle = (x, y, z, h, s, l, boy = 10, gulNo = null, veri = null) => {
+      const R = Math.random, noktalar = [];
+      const ekle = (x, y, z, h, s, l, boy = 10, gulNo = null, veri = null) =>
         noktalar.push({ z, x, y, renk: hlsToHex(h, s, l), boy, gulNo, veri });
-      };
 
       const guller = [
         { c: [-190, 100, 30], eksen: [-0.45, 0.6, 0.65], olcek: 70, ton: 348, isik: 48 },
@@ -156,31 +91,22 @@
         { c: [190, 100, 30], eksen: [0.45, 0.6, 0.65], olcek: 70, ton: 324, isik: 62 }
       ];
 
-      function yaprak(x0, y0, z0, yon, boy) {
-        let [dx, dy] = yon;
-        const n = Math.hypot(dx, dy) || 1;
-        dx /= n; dy /= n;
+      for (const [dx, dy, i] of [
+        [-1, 0.15, 0], [1, 0.1, 1], [-0.8, 0.6, 2], [0.8, 0.65, 3], [-0.4, 1, 4],
+        [0.4, 1, 5], [0, 1, 6], [-0.9, -0.25, 7], [0.9, -0.3, 8]
+      ]) {
+        const n = Math.hypot(dx, dy) || 1, ux = dx / n, uy = dy / n, boy = 150 + (i % 3) * 25;
         for (let j = 0; j < 110; j++) {
-          const u = R();
-          const damar = j < 14, kenar = j > 75;
-          const v = damar ? 0 : (kenar ? (R() < 0.5 ? -1 : 1) : (R() * 2 - 1));
+          const u = R(), damar = j < 14, kenar = j > 75;
+          const v = damar ? 0 : (kenar ? (R() < 0.5 ? -1 : 1) : R() * 2 - 1);
           const en = v * Math.pow(Math.sin(u * Math.PI), 0.8) * (1 - u * 0.3) * boy * 0.24;
           ekle(
-            x0 + dx * u * boy - dy * en,
-            y0 + dy * u * boy + dx * en - u * u * boy * 0.25,
-            z0, 145, 65,
-            (damar || kenar ? 50 : 22) + R() * (damar || kenar ? 15 : 18)
+            dx * 60 + ux * u * boy - uy * en,
+            -20 + dy * 50 + uy * u * boy + ux * en - u * u * boy * 0.25,
+            -40, 145, 65, (damar || kenar ? 50 : 22) + R() * 16
           );
         }
       }
-
-      const yaprakYonleri = [
-        [-1, 0.15], [1, 0.1], [-0.8, 0.6], [0.8, 0.65], [-0.4, 1],
-        [0.4, 1], [0, 1], [-0.9, -0.25], [0.9, -0.3]
-      ];
-      yaprakYonleri.forEach(([dx, dy], i) => {
-        yaprak(dx * 60, -20 + dy * 50, -40, [dx, dy], 150 + (i % 3) * 25);
-      });
 
       const halkalar = [
         [3, 0.16, 0.62, 0], [3, 0.28, 0.64, 0.04], [4, 0.42, 0.60, 0.1],
@@ -188,46 +114,39 @@
       ];
 
       guller.forEach((g, no) => {
-        const Y = birim(g.eksen);
-        const X = birim(capraz(Y, [0, 0, 1]));
-        const Z = capraz(X, Y);
-
-        halkalar.forEach(([n, yaricap, yuk, kivrim], k) => {
+        const Y = birim(g.eksen), X = birim(capraz(Y, [0, 0, 1])), Z = capraz(X, Y);
+        halkalar.forEach(([n, rMax, yuk, kiv], k) => {
           for (let i = 0; i < n; i++) {
-            const a0 = (i / n) * 2 * Math.PI + k * 1.1;
+            const a0 = i / n * 2 * Math.PI + k * 1.1;
             const adet = Math.floor((45 + k * 25) * g.olcek / 90 * YOGUNLUK);
             for (let j = 0; j < adet; j++) {
-              const kenar = j < adet * 0.35;
-              const u = kenar ? 0.9 + R() * 0.1 : Math.sqrt(R());
-              const v = R() * 2 - 1;
-              const uc = u * (1 - 0.22 * v * v * u);
-              const r = yaricap * Math.pow(Math.sin(uc * Math.PI / 2), 0.7) + kivrim * 0.45 * Math.pow(uc, 5);
-              const h = yuk * Math.pow(uc, 1.7) - kivrim * 0.3 * Math.pow(uc, 6) - 0.02 * k;
+              const kenar = j < adet * 0.35, u = kenar ? 0.9 + R() * 0.1 : Math.sqrt(R());
+              const v = R() * 2 - 1, uc = u * (1 - 0.22 * v * v * u);
+              const r = rMax * Math.pow(Math.sin(uc * Math.PI / 2), 0.7) + kiv * 0.45 * Math.pow(uc, 5);
+              const h = yuk * Math.pow(uc, 1.7) - kiv * 0.3 * Math.pow(uc, 6) - 0.02 * k;
               const a = a0 + v * Math.PI / n * 1.45 * (0.55 + 0.45 * Math.sin(u * Math.PI * 0.7)) + u * 0.15;
               const r0 = (0.07 + 0.035 * k) * Math.pow(Math.sin(uc * Math.PI * 0.85), 0.7);
-              const h0 = uc * (0.5 + 0.035 * k);
-              const aKapali = a + uc * 1.6;
+              const h0 = uc * (0.5 + 0.035 * k), a0k = a + uc * 1.6;
               const l = kenar ? g.isik + 22 + R() * 8 : g.isik - 14 + u * 18 + R() * 8;
               const [x, y, z] = yer(g.c, X, Y, Z, g.olcek, r, a, h);
-              const veri = { c: g.c, X, Y, Z, o: g.olcek, r0, a0: aKapali, h0, r1: r, a1: a, h1: h };
-              ekle(x, y, z, g.ton, 78, l, 10, no, veri);
+              ekle(x, y, z, g.ton, 78, l, 10, no, { c: g.c, X, Y, Z, o: g.olcek, r0, a0: a0k, h0, r1: r, a1: a, h1: h });
             }
           }
         });
 
-        for (let i = 0; i < 5; i++) {
-          for (let j = 0; j < 14; j++) {
-            const u = R(), v = R() * 2 - 1;
-            const [x, y, z] = yer(g.c, X, Y, Z, g.olcek, 0.15 + u * 0.75, i * 1.256 + v * 0.3 * (1 - u), -0.14 - 0.25 * u * u);
-            ekle(x, y, z, 130, 55, 20 + u * 20, 9);
-          }
+        for (let i = 0; i < 5; i++) for (let j = 0; j < 14; j++) {
+          const u = R(), v = R() * 2 - 1;
+          const [x, y, z] = yer(g.c, X, Y, Z, g.olcek, 0.15 + u * 0.75, i * 1.256 + v * 0.3 * (1 - u), -0.14 - 0.25 * u * u);
+          ekle(x, y, z, 130, 55, 20 + u * 20, 9);
         }
 
         for (let j = 0; j < 70; j++) {
           const t = j / 70;
-          const x = (1 - t) ** 2 * g.c[0] + 2 * (1 - t) * t * g.c[0] * 0.2;
-          const y = (1 - t) ** 2 * g.c[1] + 2 * (1 - t) * t * ((g.c[1] - 125) / 2 - 20) + t * t * -125;
-          ekle(x + R() * 6 - 3, y, -30, 136, 60, 22 + R() * 22);
+          ekle(
+            (1 - t) ** 2 * g.c[0] + 2 * (1 - t) * t * g.c[0] * 0.2 + R() * 6 - 3,
+            (1 - t) ** 2 * g.c[1] + 2 * (1 - t) * t * ((g.c[1] - 125) / 2 - 20) + t * t * -125,
+            -30, 136, 60, 22 + R() * 22
+          );
         }
         for (let j = 0; j < 35; j++) {
           const t = j / 35;
@@ -235,16 +154,12 @@
         }
       });
 
-      // Minik beyaz çiçekler
       for (let i = 0; i < 55; i++) {
         const a = R() * 2 * Math.PI, r = Math.sqrt(R());
-        const x = Math.cos(a) * r * 245, y = 105 + Math.sin(a) * r * 190, z = -70 + R() * 90;
-        for (let j = 0; j < 5; j++) {
-          ekle(x + R() * 14 - 7, y + R() * 14 - 7, z, 330, 35, 75 + R() * 20, 7);
-        }
+        const bx = Math.cos(a) * r * 245, by = 105 + Math.sin(a) * r * 190, bz = -70 + R() * 90;
+        for (let j = 0; j < 5; j++) ekle(bx + R() * 14 - 7, by + R() * 14 - 7, bz, 330, 35, 75 + R() * 20, 7);
       }
 
-      // Kurdele ve fiyonk
       for (let j = 0; j < 260; j++) {
         const a = R() * 2 * Math.PI, h = R() * 34 - 17;
         ekle(Math.cos(a) * 34, -125 + h, 100 + Math.sin(a), 40, 75, (Math.abs(h) > 13 ? 78 : 55) + R() * 12);
@@ -271,321 +186,159 @@
       noktalar.sort((a, b) => a.z - b.z);
 
       const harfKonumlari = guller.map((g, no) => {
-        const Y = birim(g.eksen);
-        const orta = [g.c[0] + Y[0] * 0.45 * g.olcek, g.c[1] + Y[1] * 0.45 * g.olcek, g.c[2] + Y[2] * 0.45 * g.olcek];
+        const Y = birim(g.eksen), orta = [0, 1, 2].map(i => g.c[i] + Y[i] * 0.45 * g.olcek);
         const [tx, ty] = toCanvas(...ekranYeri(orta));
-        return { no, harf: HARFLER[no], olcek: g.olcek, x: tx, y: ty, dx: 0, dy: 0, gorunur: false, boyut: 1 };
+        return { no, harf: HARFLER[no], olcek: g.olcek, x: tx, y: ty, dy: 0 };
       });
 
-      // Dudak harfleri
-      const ust = [[-300, 0], [-200, 80], [-100, 145], [-40, 135], [0, 105], [40, 135], [100, 145], [200, 80], [300, 0], [150, 15], [0, 5], [-150, 15]];
-      const alt = [[-300, 0], [-150, -15], [0, -5], [150, -15], [300, 0], [200, -110], [80, -170], [-80, -170], [-200, -110]];
-      const dudakYazi = "I LOVE YOU FOREVER ♥ ";
-      const dudakHarfleri = [];
+      const ust = [[-300,0],[-200,80],[-100,145],[-40,135],[0,105],[40,135],[100,145],[200,80],[300,0],[150,15],[0,5],[-150,15]];
+      const alt = [[-300,0],[-150,-15],[0,-5],[150,-15],[300,0],[200,-110],[80,-170],[-80,-170],[-200,-110]];
+      const dudakYazi = "I LOVE YOU FOREVER ♥ ", dudakHarfleri = [];
       for (const [sekil, orta, renk] of [[ust, 60, "#ff2d6b"], [alt, -75, "#ff5c8a"]]) {
-        for (const olcek of [1, 0.76, 0.52]) {
-          const halka = sekil.map(([x, y]) => [x * olcek, orta + (y - orta) * olcek]);
+        for (const o of [1, 0.76, 0.52]) {
+          const halka = sekil.map(([x, y]) => [x * o, orta + (y - orta) * o]);
           let kalan = 0, sira = 0;
           for (let i = 0; i < halka.length; i++) {
-            const [x1, y1] = halka[i];
-            const [x2, y2] = halka[(i + 1) % halka.length];
-            const uzunluk = Math.hypot(x2 - x1, y2 - y1);
-            while (kalan < uzunluk) {
-              const u = kalan / uzunluk;
-              dudakHarfleri.push({
-                harf: dudakYazi[sira % dudakYazi.length],
-                renk,
-                x: x1 + (x2 - x1) * u,
-                y: y1 + (y2 - y1) * u
-              });
+            const [x1, y1] = halka[i], [x2, y2] = halka[(i + 1) % halka.length], uz = Math.hypot(x2 - x1, y2 - y1);
+            while (kalan < uz) {
+              const u = kalan / uz;
+              dudakHarfleri.push({ harf: dudakYazi[sira++ % dudakYazi.length], renk, x: x1 + (x2 - x1) * u, y: y1 + (y2 - y1) * u });
               kalan += 13;
-              sira += 1;
             }
-            kalan -= uzunluk;
+            kalan -= uz;
           }
         }
       }
 
-      return {
-        guller, noktalar, harfKonumlari, dudakHarfleri,
-        asama: "bekleme", // bekleme -> acilma -> maymunlar -> opucuk
-        zamanBaslangic: performance.now(),
-        maymunlar: [],
-        dudakGen: 0, dudakYuk: 0,
-        kalpler: [],
-        muck: null
-      };
+      return { guller, noktalar, harfKonumlari, dudakHarfleri, asama: "bekleme", t0: performance.now(), maymunlar: [], kalpler: [], muck: null };
     }
 
-    function maymunCiz(x, y, etiket) {
-      ctx.save();
-      ctx.translate(x, y);
-      const oval = (cx, cy, rx, ry, renk) => {
-        ctx.fillStyle = renk;
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-        ctx.fill();
-      };
-      const cizgi = (pts, kalinlik, renk = KAHVE) => {
-        ctx.strokeStyle = renk;
-        ctx.lineWidth = kalinlik;
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        ctx.beginPath();
-        pts.forEach(([px, py], i) => i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py));
-        ctx.stroke();
-      };
-      cizgi([[6, 30], [24, 36], [28, 20], [20, 18]], 4);
-      cizgi([[-5, 32], [-12, 44]], 6);
-      cizgi([[5, 32], [12, 44]], 6);
-      cizgi([[-7, 18], [-24, 4], [-22, -20]], 6);
-      cizgi([[7, 18], [24, 4], [22, -20]], 6);
-      oval(0, 23, 10, 13, KAHVE);
-      oval(0, 25, 6, 8, TEN);
-      for (const yon of [-1, 1]) {
-        oval(yon * 13, 0, 6, 6, KAHVE);
-        oval(yon * 13, 0, 3, 3, TEN);
-      }
-      oval(0, 0, 13, 12, KAHVE);
-      oval(-4, -2, 6, 6, TEN);
-      oval(4, -2, 6, 6, TEN);
-      oval(0, 5, 9, 6, TEN);
-      oval(-4, -2, 2, 2, "black");
-      oval(4, -2, 2, 2, "black");
-      cizgi([[-4, 6], [0, 9], [4, 6]], 1, "black");
-      oval(-22, -21, 4, 4, TEN);
-      oval(22, -21, 4, 4, TEN);
+    function maymunCiz(x, y) {
+      ctx.save(); ctx.translate(x, y);
+      const oval = (cx, cy, rx, ry, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); };
+      const ciz = (pts, w, c = KAHVE) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.beginPath(); pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke(); };
+      ciz([[6,30],[24,36],[28,20],[20,18]], 4);
+      ciz([[-5,32],[-12,44]], 6); ciz([[5,32],[12,44]], 6);
+      ciz([[-7,18],[-24,4],[-22,-20]], 6); ciz([[7,18],[24,4],[22,-20]], 6);
+      oval(0,23,10,13,KAHVE); oval(0,25,6,8,TEN);
+      for (const s of [-1,1]) { oval(s*13,0,6,6,KAHVE); oval(s*13,0,3,3,TEN); }
+      oval(0,0,13,12,KAHVE); oval(-4,-2,6,6,TEN); oval(4,-2,6,6,TEN); oval(0,5,9,6,TEN);
+      oval(-4,-2,2,2,"black"); oval(4,-2,2,2,"black"); ciz([[-4,6],[0,9],[4,6]], 1, "black");
+      oval(-22,-21,4,4,TEN); oval(22,-21,4,4,TEN);
       ctx.restore();
     }
 
     function buyucuCiz(x, y, renk) {
-      ctx.save();
-      ctx.translate(x, y);
-      const sekil = (pts, dolgu) => {
-        ctx.fillStyle = dolgu;
-        ctx.beginPath();
-        pts.forEach(([px, py], i) => i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py));
-        ctx.closePath();
-        ctx.fill();
-      };
-      const oval = (cx, cy, r, dolgu) => {
-        ctx.fillStyle = dolgu;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fill();
-      };
-      const cizgi = (x1, y1, x2, y2, kalinlik, dolgu) => {
-        ctx.strokeStyle = dolgu;
-        ctx.lineWidth = kalinlik;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-      };
-      cizgi(-34, 30, 34, 24, 4, "#a0662f");
-      for (const uc of [20, 26, 32, 38, 44]) cizgi(-32, 30, -54, uc, 2, "#e0b050");
-      sekil([[-9, 8], [9, 8], [13, 30], [-20, 34]], renk);
-      cizgi(4, 26, 14, 40, 5, "#444466");
-      cizgi(-6, 13, -20, -19, 5, renk);
-      cizgi(6, 13, 22, -2, 5, renk);
-      cizgi(22, -2, 36, -18, 2, "#d9a566");
-      oval(-20, -21, 4, "#f2c79b");
-      oval(22, -2, 4, "#f2c79b");
-      for (const [dx, dy] of [[0, -7], [0, 7], [-7, 0], [7, 0]]) {
-        cizgi(36, -18, 36 + dx, -18 + dy, 1, "#fff3a0");
-      }
-      oval(0, 0, 10, "#f2c79b");
-      oval(-4, -1, 1.5, "black");
-      oval(4, -1, 1.5, "black");
-      cizgi(-3, 5, 3, 5, 1, "black");
-      sekil([[-15, -6], [15, -6], [8, -10], [13, -29], [-7, -10]], renk);
+      ctx.save(); ctx.translate(x, y);
+      const sekil = (pts, c) => { ctx.fillStyle = c; ctx.beginPath(); pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.closePath(); ctx.fill(); };
+      const oval = (cx, cy, r, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); };
+      const ciz = (x1, y1, x2, y2, w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); };
+      ciz(-34,30,34,24,4,"#a0662f");
+      for (const uc of [20,26,32,38,44]) ciz(-32,30,-54,uc,2,"#e0b050");
+      sekil([[-9,8],[9,8],[13,30],[-20,34]], renk);
+      ciz(4,26,14,40,5,"#444466"); ciz(-6,13,-20,-19,5,renk); ciz(6,13,22,-2,5,renk); ciz(22,-2,36,-18,2,"#d9a566");
+      oval(-20,-21,4,TEN); oval(22,-2,4,TEN);
+      for (const [dx, dy] of [[0,-7],[0,7],[-7,0],[7,0]]) ciz(36,-18,36+dx,-18+dy,1,"#fff3a0");
+      oval(0,0,10,TEN); oval(-4,-1,1.5,"black"); oval(4,-1,1.5,"black"); ciz(-3,5,3,5,1,"black");
+      sekil([[-15,-6],[15,-6],[8,-10],[13,-29],[-7,-10]], renk);
       ctx.restore();
     }
 
-    function maymunlariHazirla(s) {
-      s.maymunlar = s.harfKonumlari.map((h, no) => {
-        const tx = h.x - VW / 2;
-        const ty = h.y - VH / 2;
-        const isBuyucu = Object.prototype.hasOwnProperty.call(BUYUCULER, no);
-        const bas = isBuyucu
-          ? [tx < 0 ? -560 : 560, ty + 130]
-          : [tx * 1.6, 450];
-        const hedef = [tx, ty + 34];
-        return { no, isBuyucu, renk: BUYUCULER[no], bas, hedef, simdi: [...bas] };
-      });
-    }
-
     function ciz(now) {
-      const s = sahneVerisi;
-      const gecenMs = now - s.zamanBaslangic;
+      const s = sahneVerisi, dt = now - s.t0;
+      if (s.asama === "bekleme" && dt >= 1000) { s.asama = "acilma"; s.t0 = now; }
 
-      // Aşama geçişleri (orijinal kare zamanlamalarına yakın)
-      if (s.asama === "bekleme" && gecenMs >= 600) {
-        s.asama = "acilma";
-        s.zamanBaslangic = now;
+      const acK = s.asama === "acilma" ? (dt / 10) / HIZ_CARPANI : 99999;
+      const sonAc = (s.guller.length - 1) * SIRA + HIZ;
+      if (s.asama === "acilma" && acK >= sonAc) {
+        s.asama = "maymunlar"; s.t0 = now;
+        s.maymunlar = s.harfKonumlari.map((h, no) => {
+          const tx = h.x - VW / 2, ty = h.y - VH / 2, b = no in BUYUCULER;
+          const bas = b ? [tx < 0 ? -560 : 560, ty + 130] : [tx * 1.6, 450];
+          return { no, b, renk: BUYUCULER[no], bas, hedef: [tx, ty + 34], simdi: [...bas] };
+        });
       }
 
-      const acKare = s.asama === "acilma" ? gecenMs / 10 : 99999;
-      const sonAcKare = (s.guller.length - 1) * SIRA + HIZ;
+      const mK = s.asama === "maymunlar" ? ((now - s.t0) / 15) / HIZ_CARPANI : 99999;
+      const sonM = (s.guller.length - 1) * 6 + YURUME + KALDIRMA;
+      if (s.asama === "maymunlar" && mK >= sonM) { s.asama = "opucuk"; s.t0 = now; }
 
-      if (s.asama === "acilma" && acKare >= sonAcKare) {
-        s.asama = "maymunlar";
-        s.zamanBaslangic = now;
-        maymunlariHazirla(s);
-      }
-
-      const maymunKare = s.asama === "maymunlar" ? (now - s.zamanBaslangic) / 15 : 99999;
-      const sonMaymunKare = (s.guller.length - 1) * 6 + YURUME + KALDIRMA;
-
-      if (s.asama === "maymunlar" && maymunKare >= sonMaymunKare) {
-        s.asama = "opucuk";
-        s.zamanBaslangic = now;
-      }
-
-      // Arka plan
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = "#000";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#000"; ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.setTransform(scale * dpr, 0, 0, scale * dpr, offsetX * dpr, offsetY * dpr);
 
-      // 1. Dudak (en arkada)
       if (s.asama === "opucuk") {
-        const opKare = Math.floor((now - s.zamanBaslangic) / 25);
+        const opK = Math.floor(((now - s.t0) / 25) / HIZ_CARPANI);
         let gen = 0, yuk = 0;
-        if (opKare <= 30) {
-          let t = opKare / 30;
-          t = t * t * (3 - 2 * t);
-          gen = yuk = t;
-        } else {
-          const faz = (opKare - 31) % 40;
-          const buz = faz < 24 ? Math.sin(Math.PI * faz / 24) : 0;
-          gen = 1 - 0.35 * buz;
-          yuk = 1 + 0.3 * buz;
+        if (opK <= 30) { let t = opK / 30; t = t * t * (3 - 2 * t); gen = yuk = t; }
+        else {
+          const faz = (opK - 31) % 40, buz = faz < 24 ? Math.sin(Math.PI * faz / 24) : 0;
+          gen = 1 - 0.35 * buz; yuk = 1 + 0.3 * buz;
           if (faz === 12) {
             for (const x of [-270, -200, 210, 280]) {
-              s.kalpler.push({
-                x,
-                y: Math.random() * 180 - 60,
-                boy: Math.floor(Math.random() * 16) + 18
-              });
+              s.kalpler.push({ x, y: Math.random() * 180 - 60, boy: Math.floor(Math.random() * 16) + 18 });
             }
-            s.muck = { bitis: opKare + 18 };
+            s.muck = opK + 18;
           }
-          if (s.muck && opKare >= s.muck.bitis) s.muck = null;
+          if (s.muck && opK >= s.muck) s.muck = null;
         }
-
-        ctx.save();
-        ctx.font = "bold 12px Arial";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
+        ctx.font = "bold 12px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
         for (const d of s.dudakHarfleri) {
           const [dx, dy] = ekranYeri([d.x * gen * 1.45, 60 + d.y * yuk * 1.45]);
           const [cx, cy] = toCanvas(dx, dy);
-          ctx.fillStyle = d.renk;
-          ctx.fillText(d.harf, cx, cy);
+          ctx.fillStyle = d.renk; ctx.fillText(d.harf, cx, cy);
         }
-        ctx.restore();
-
-        // Uçan kalpler
-        ctx.save();
         ctx.fillStyle = "#ff4d79";
-        ctx.textAlign = "center";
         for (let i = s.kalpler.length - 1; i >= 0; i--) {
-          const k = s.kalpler[i];
-          k.y -= 5;
+          const k = s.kalpler[i]; k.y -= 2.2;
           if (k.y < -420) { s.kalpler.splice(i, 1); continue; }
-          ctx.font = `${k.boy}px Arial`;
-          ctx.fillText("♥", VW / 2 + k.x, VH / 2 + k.y);
+          ctx.font = `${k.boy}px Arial`; ctx.fillText("♥", VW / 2 + k.x, VH / 2 + k.y);
         }
         if (s.muck) {
-          ctx.fillStyle = "white";
-          ctx.font = "bold 30px 'Segoe Script', cursive";
+          ctx.fillStyle = "white"; ctx.font = "bold 30px 'Segoe Script', cursive";
           ctx.fillText("muck!", VW / 2, VH / 2 - 340);
         }
-        ctx.restore();
       }
 
-      // 2. Gül yaprakları ve çiçekler
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
       for (const n of s.noktalar) {
         let x = n.x, y = n.y;
         if (n.veri) {
-          const v = n.veri;
-          const gecen = acKare - n.gulNo * SIRA;
-          let t = 0;
-          if (gecen >= HIZ) t = 1;
-          else if (gecen > 0) {
-            t = gecen / HIZ;
-            t = t * t * (3 - 2 * t);
-          }
-          const p = yer(
-            v.c, v.X, v.Y, v.Z, v.o,
-            v.r0 + (v.r1 - v.r0) * t,
-            v.a0 + (v.a1 - v.a0) * t,
-            v.h0 + (v.h1 - v.h0) * t
-          );
-          x = p[0]; y = p[1];
+          const v = n.veri, g = acK - n.gulNo * SIRA;
+          const t = g >= HIZ ? 1 : (g > 0 ? (g / HIZ) ** 2 * (3 - 2 * (g / HIZ)) : 0);
+          [x, y] = yer(v.c, v.X, v.Y, v.Z, v.o, v.r0 + (v.r1 - v.r0) * t, v.a0 + (v.a1 - v.a0) * t, v.h0 + (v.h1 - v.h0) * t);
         }
-        const [ex, ey] = ekranYeri([x, y]);
-        const [cx, cy] = toCanvas(ex, ey);
-        ctx.fillStyle = n.renk;
-        ctx.font = `bold ${n.boy}px Arial`;
-        ctx.fillText("m", cx, cy);
+        const [cx, cy] = toCanvas(...ekranYeri([x, y]));
+        ctx.fillStyle = n.renk; ctx.font = `bold ${n.boy}px Arial`; ctx.fillText("m", cx, cy);
       }
 
-      // 3. M E L İ S harfleri
       for (const h of s.harfKonumlari) {
-        const gecen = acKare - h.no * SIRA;
-        if (gecen <= 0) continue;
-        const t = Math.min(1, gecen / HIZ);
-        const smooth = t * t * (3 - 2 * t);
-        const fsize = Math.max(1, Math.floor(h.olcek * 0.38 * smooth));
-        const x = h.x + h.dx;
-        const y = h.y + h.dy;
-
-        ctx.font = `bold ${fsize}px 'Segoe Script', cursive`;
-        const cerceve = [[-2,-2],[0,-2],[3,-2],[-2,0],[3,0],[-2,2],[0,2],[3,2]];
-        ctx.fillStyle = "black";
-        for (const [dx, dy] of cerceve) ctx.fillText(h.harf, x + dx, y + dy);
-        ctx.fillStyle = "white";
-        ctx.fillText(h.harf, x, y);
-        ctx.fillText(h.harf, x + 1, y);
+        const g = acK - h.no * SIRA; if (g <= 0) continue;
+        const t = Math.min(1, g / HIZ), sm = t * t * (3 - 2 * t), fs = Math.max(1, Math.floor(h.olcek * 0.38 * sm));
+        ctx.font = `bold ${fs}px 'Segoe Script', cursive`; ctx.fillStyle = "black";
+        for (const [dx, dy] of [[-2,-2],[0,-2],[3,-2],[-2,0],[3,0],[-2,2],[0,2],[3,2]]) ctx.fillText(h.harf, h.x + dx, h.y + h.dy + dy);
+        ctx.fillStyle = "white"; ctx.fillText(h.harf, h.x, h.y + h.dy); ctx.fillText(h.harf, h.x + 1, h.y + h.dy);
       }
 
-      // 4. Maymunlar ve büyücüler
       if (s.asama === "maymunlar" || s.asama === "opucuk") {
         for (const m of s.maymunlar) {
-          const gecen = maymunKare - m.no * 6;
-          if (gecen > 0) {
-            if (gecen <= YURUME) {
-              const t = gecen / YURUME;
-              const zipla = m.isBuyucu
-                ? Math.sin(t * Math.PI * 3) * 30 * (1 - t)
-                : Math.abs(Math.sin(t * Math.PI * 4)) * 18;
-              m.simdi = [
-                m.bas[0] + (m.hedef[0] - m.bas[0]) * t,
-                m.bas[1] + (m.hedef[1] - m.bas[1]) * t - zipla
-              ];
+          const g = mK - m.no * 6;
+          if (g > 0) {
+            if (g <= YURUME) {
+              const t = g / YURUME;
+              const z = m.b ? Math.sin(t * Math.PI * 3) * 30 * (1 - t) : Math.abs(Math.sin(t * Math.PI * 4)) * 18;
+              m.simdi = [m.bas[0] + (m.hedef[0] - m.bas[0]) * t, m.bas[1] + (m.hedef[1] - m.bas[1]) * t - z];
             } else {
-              const t = Math.min(1, (gecen - YURUME) / KALDIRMA);
-              const kaldir = -38 * t * t * (3 - 2 * t);
-              m.simdi = [m.hedef[0], m.hedef[1] + kaldir];
-              s.harfKonumlari[m.no].dy = kaldir;
+              const t = Math.min(1, (g - YURUME) / KALDIRMA), k = -38 * t * t * (3 - 2 * t);
+              m.simdi = [m.hedef[0], m.hedef[1] + k];
+              s.harfKonumlari[m.no].dy = k;
             }
           }
-          const mx = VW / 2 + m.simdi[0];
-          const my = VH / 2 + m.simdi[1];
-          if (m.isBuyucu) buyucuCiz(mx, my, m.renk);
-          else maymunCiz(mx, my, `maymun${m.no}`);
+          if (m.b) buyucuCiz(VW / 2 + m.simdi[0], VH / 2 + m.simdi[1], m.renk);
+          else maymunCiz(VW / 2 + m.simdi[0], VH / 2 + m.simdi[1]);
         }
       }
 
-      // 5. Alt mesaj
-      ctx.fillStyle = "#ffc4d8";
-      ctx.font = "bold 28px 'Segoe Script', cursive";
+      ctx.fillStyle = "#ffc4d8"; ctx.font = "bold 28px 'Segoe Script', cursive";
       ctx.fillText(MESAJ, VW / 2, VH / 2 + 375);
 
       animId = requestAnimationFrame(ciz);
@@ -596,7 +349,6 @@
       sahneVerisi = sahneOlustur();
       animId = requestAnimationFrame(ciz);
     }
-
     baslat();
   </script>
 </body>
